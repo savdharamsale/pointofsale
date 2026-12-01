@@ -1,0 +1,204 @@
+import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import type {
+  Bill,
+  Customer,
+  HeldBill,
+  MasterProduct,
+  ShopProduct,
+  ShopProfile,
+  StockMovement,
+  SyncQueueItem,
+  Vendor,
+  VendorInvoice,
+} from '@/types/pos';
+import {
+  createInitialShopInventory,
+  createInitialVendors,
+  MASTER_CATALOG_SEED,
+} from '@/lib/data/master-catalog-seed';
+
+interface MobilePosDB extends DBSchema {
+  shop_profile: {
+    key: string;
+    value: ShopProfile;
+  };
+  master_products: {
+    key: string; // barcode
+    value: MasterProduct;
+    indexes: { 'by-category': string };
+  };
+  products: {
+    key: string; // id
+    value: ShopProduct;
+    indexes: { 'by-barcode': string; 'by-category': string };
+  };
+  customers: {
+    key: string; // id
+    value: Customer;
+    indexes: { 'by-phone': string };
+  };
+  vendors: {
+    key: string; // id
+    value: Vendor;
+  };
+  vendor_invoices: {
+    key: string; // id
+    value: VendorInvoice;
+    indexes: { 'by-date': string };
+  };
+  bills: {
+    key: string; // id
+    value: Bill;
+    indexes: { 'by-created': string };
+  };
+  held_bills: {
+    key: string;
+    value: HeldBill;
+  };
+  stock_movements: {
+    key: string;
+    value: StockMovement;
+    indexes: { 'by-created': string };
+  };
+  sync_queue: {
+    key: string;
+    value: SyncQueueItem;
+    indexes: { 'by-created': string };
+  };
+}
+
+const DB_NAME = 'mobile-pos-local-v1';
+const DB_VERSION = 1;
+const DEFAULT_SHOP_ID = '00000000-0000-4000-8000-000000000001';
+
+let dbPromise: Promise<IDBPDatabase<MobilePosDB>> | null = null;
+
+export function getLocalDb(): Promise<IDBPDatabase<MobilePosDB>> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('IndexedDB is only available in the browser'));
+  }
+  if (!dbPromise) {
+    dbPromise = openDB<MobilePosDB>(DB_NAME, DB_VERSION, {
+      upgrade(db) {
+        if (!db.objectStoreNames.contains('shop_profile')) {
+          db.createObjectStore('shop_profile', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('master_products')) {
+          const mp = db.createObjectStore('master_products', { keyPath: 'barcode' });
+          mp.createIndex('by-category', 'category');
+        }
+        if (!db.objectStoreNames.contains('products')) {
+          const products = db.createObjectStore('products', { keyPath: 'id' });
+          products.createIndex('by-barcode', 'barcode', { unique: true });
+          products.createIndex('by-category', 'category');
+        }
+        if (!db.objectStoreNames.contains('customers')) {
+          const customers = db.createObjectStore('customers', { keyPath: 'id' });
+          customers.createIndex('by-phone', 'phone', { unique: true });
+        }
+        if (!db.objectStoreNames.contains('vendors')) {
+          db.createObjectStore('vendors', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('vendor_invoices')) {
+          const vi = db.createObjectStore('vendor_invoices', { keyPath: 'id' });
+          vi.createIndex('by-date', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('bills')) {
+          const bills = db.createObjectStore('bills', { keyPath: 'id' });
+          bills.createIndex('by-created', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('held_bills')) {
+          db.createObjectStore('held_bills', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('stock_movements')) {
+          const sm = db.createObjectStore('stock_movements', { keyPath: 'id' });
+          sm.createIndex('by-created', 'createdAt');
+        }
+        if (!db.objectStoreNames.contains('sync_queue')) {
+          const sq = db.createObjectStore('sync_queue', { keyPath: 'id' });
+          sq.createIndex('by-created', 'createdAt');
+        }
+      },
+    });
+  }
+  return dbPromise;
+}
+
+export async function ensureSeededDatabase(): Promise<ShopProfile> {
+  const db = await getLocalDb();
+  const profiles = await db.getAll('shop_profile');
+
+  if (profiles.length > 0) {
+    return profiles[0];
+  }
+
+  const now = new Date().toISOString();
+  const defaultProfile: ShopProfile = {
+    id: DEFAULT_SHOP_ID,
+    name: 'Shree Sai Kirana & General Store',
+    ownerName: 'Rajesh Sharma',
+    phone: '9876543210',
+    address: 'Shop 12, Main Market Road, Pune',
+    gstin: '27AABCS1429B1Z1',
+    currencySymbol: '₹',
+    taxInclusive: true,
+    receiptFooter: 'Thank you for shopping with us! Visit again.',
+    paperWidthMm: 58,
+    updatedAt: now,
+  };
+
+  const tx = db.transaction(
+    ['shop_profile', 'master_products', 'products', 'vendors', 'customers'],
+    'readwrite',
+  );
+
+  await tx.objectStore('shop_profile').put(defaultProfile);
+
+  for (const mp of MASTER_CATALOG_SEED) {
+    await tx.objectStore('master_products').put(mp);
+  }
+
+  for (const prod of createInitialShopInventory(DEFAULT_SHOP_ID)) {
+    await tx.objectStore('products').put(prod);
+  }
+
+  for (const vendor of createInitialVendors(DEFAULT_SHOP_ID)) {
+    await tx.objectStore('vendors').put(vendor);
+  }
+
+  await tx.objectStore('customers').put({
+    id: 'cust-demo-1',
+    shopId: DEFAULT_SHOP_ID,
+    phone: '9876500001',
+    name: 'Anita Deshmukh',
+    loyaltyPoints: 45,
+    totalSpent: 1450,
+    visitCount: 4,
+    creditBalance: 0,
+    lastVisitAt: now,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await tx.done;
+  return defaultProfile;
+}
+
+export async function enqueueSync(
+  entityType: SyncQueueItem['entityType'],
+  entityId: string,
+  payload: unknown,
+  action: SyncQueueItem['action'] = 'upsert',
+): Promise<void> {
+  const db = await getLocalDb();
+  const item: SyncQueueItem = {
+    id: `${entityType}:${entityId}:${Date.now()}`,
+    entityType,
+    entityId,
+    action,
+    payload,
+    attempts: 0,
+    createdAt: new Date().toISOString(),
+  };
+  await db.put('sync_queue', item);
+}
