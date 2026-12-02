@@ -48,6 +48,7 @@ export default function PosBillingPage() {
   const [heldBills, setHeldBills] = useState<HeldBill[]>([]);
   const [cart, setCart] = useState<BillItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('All');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -204,18 +205,28 @@ export default function PosBillingPage() {
     [cart, shop?.taxInclusive],
   );
 
+  const categories = useMemo(() => {
+    const set = new Set(products.map((p) => p.category));
+    return ['All', ...Array.from(set).sort()];
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return products.slice(0, 8);
-    return products
+    const byCategory =
+      selectedCategory === 'All'
+        ? products
+        : products.filter((p) => p.category === selectedCategory);
+
+    if (!q) return byCategory.slice(0, 24);
+    return byCategory
       .filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
           p.barcode.includes(q) ||
           p.brand.toLowerCase().includes(q),
       )
-      .slice(0, 12);
-  }, [products, searchQuery]);
+      .slice(0, 24);
+  }, [products, searchQuery, selectedCategory]);
 
   const handleSearchEnter = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -365,7 +376,23 @@ export default function PosBillingPage() {
             </button>
           )}
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-1">
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setSelectedCategory(cat)}
+              className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                selectedCategory === cat
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+        <div className="grid max-h-60 grid-cols-2 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-4">
           {filteredProducts.map((p) => (
             <button
               key={p.id}

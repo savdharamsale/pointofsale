@@ -2,6 +2,7 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  serverExternalPackages: ['@llamaindex/liteparse'],
   headers: async () => [
     {
       source: '/sw.js',

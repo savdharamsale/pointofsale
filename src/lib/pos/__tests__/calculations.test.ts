@@ -7,6 +7,7 @@ import {
   shopProductFromMaster,
 } from '@/lib/pos/calculations';
 import { billsToCsv, inventoryToCsv } from '@/lib/pos/export-csv';
+import { parseOcrInvoiceText } from '@/lib/pos/invoice-ocr-parser';
 import { parseVendorPurchaseCsv, vendorPurchaseTemplateCsv } from '@/lib/pos/vendor-import';
 import { validateGmailOrEmail, validatePin } from '@/lib/auth/user-auth';
 import { MASTER_CATALOG_SEED } from '@/lib/data/master-catalog-seed';
@@ -183,5 +184,33 @@ describe('Master Catalog & Production Utilities', () => {
     expect(result.items[0].costPrice).toBe(11.5);
     expect(result.items[0].sellingPrice).toBe(14);
     expect(result.items[0].lineTotal).toBe(276);
+  });
+
+  it('includes comprehensive Kirana and Pet Care items in Master Catalog', () => {
+    expect(MASTER_CATALOG_SEED.length).toBeGreaterThanOrEqual(28);
+    const categories = new Set(MASTER_CATALOG_SEED.map((m) => m.category));
+    expect(categories.has('Pet Care')).toBe(true);
+    expect(categories.has('Staples & Grains')).toBe(true);
+    expect(categories.has('Dairy')).toBe(true);
+  });
+
+  it('parses OCRia-nano-1 markdown invoice tables and matches Master Catalog', () => {
+    const sampleOcr = `
+Vendor: Metro Cash & Carry
+Invoice No: INV-2026-991
+Date: 02/12/2026
+
+| Item | Qty | Rate | Amount |
+| --- | --- | --- | --- |
+| Maggi 2-Minute Masala Noodles | 20 | 11.50 | 230.00 |
+| Pedigree Adult Chicken & Veg Dog Food | 5 | 248.00 | 1240.00 |
+`;
+    const parsed = parseOcrInvoiceText(sampleOcr, MASTER_CATALOG_SEED);
+    expect(parsed.vendorName).toBe('Metro Cash & Carry');
+    expect(parsed.invoiceNumber).toBe('INV-2026-991');
+    expect(parsed.invoiceDate).toBe('2026-12-02');
+    expect(parsed.items).toHaveLength(2);
+    expect(parsed.items[0].barcode).toBe('8901058851228');
+    expect(parsed.items[1].barcode).toBe('8901389001013');
   });
 });

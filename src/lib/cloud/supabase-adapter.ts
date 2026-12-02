@@ -17,8 +17,10 @@ export class SupabaseCloudAdapter implements CloudBackendAdapter {
   private client: SupabaseClient | null = null;
 
   constructor() {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const url =
+      process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+    const key =
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
     if (url && key && !url.includes('your-project-id')) {
       this.client = createClient(url, key);
     }

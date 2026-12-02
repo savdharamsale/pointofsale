@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   Download,
+  FileScan,
   FileSpreadsheet,
   Plus,
   Trash2,
@@ -49,7 +50,9 @@ export default function VendorsPage() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
   const [promptDraft, setPromptDraft] = useState<VendorPromptDraft | null>(null);
+  const [ocrLoading, setOcrLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const ocrInputRef = useRef<HTMLInputElement | null>(null);
   const [showNewVendor, setShowNewVendor] = useState(false);
   const [newVendorName, setNewVendorName] = useState('');
   const [newVendorPhone, setNewVendorPhone] = useState('');
@@ -155,6 +158,50 @@ export default function VendorsPage() {
       );
     }
     e.target.value = '';
+  };
+
+  const handleOcrInvoiceUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setOcrLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/ocr-invoice', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'OCR invoice scan failed');
+        return;
+      }
+
+      const parsed = data.parsed as {
+        vendorName?: string;
+        invoiceNumber?: string;
+        invoiceDate?: string;
+        items?: VendorInvoiceItem[];
+      };
+
+      if (parsed.invoiceNumber && !invoiceNumber) {
+        setInvoiceNumber(parsed.invoiceNumber);
+      }
+      if (parsed.invoiceDate) {
+        setInvoiceDate(parsed.invoiceDate);
+      }
+      if (parsed.items && parsed.items.length > 0) {
+        setItems((prev) => [...prev, ...parsed.items!]);
+        showToast(`OCRia-nano-1 extracted ${parsed.items.length} items from ${file.name}`);
+      } else {
+        showToast(`Scanned via ${data.engine}, but no table rows matched. Try CSV or barcode scan.`);
+      }
+    } catch {
+      showToast('Failed to scan invoice with OCRia-nano-1');
+    } finally {
+      setOcrLoading(false);
+      e.target.value = '';
+    }
   };
 
   const updateItemField = (
@@ -358,11 +405,25 @@ export default function VendorsPage() {
           </button>
         </form>
 
-        {/* Excel / CSV Bulk Purchase Import */}
+        {/* OCRia-nano-1 Invoice Scan & Excel/CSV Bulk Purchase Import */}
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
-          <span className="text-[11px] font-medium text-slate-600">
-            Bulk Excel/CSV Purchase:
-          </span>
+          <input
+            ref={ocrInputRef}
+            type="file"
+            accept=".pdf,image/*"
+            onChange={handleOcrInvoiceUpload}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={ocrLoading}
+            onClick={() => ocrInputRef.current?.click()}
+            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+          >
+            <FileScan className="h-3.5 w-3.5" />
+            {ocrLoading ? 'Scanning (OCRia)...' : 'Scan Invoice PDF/Photo (OCRia-nano-1)'}
+          </button>
+
           <input
             ref={fileInputRef}
             type="file"
