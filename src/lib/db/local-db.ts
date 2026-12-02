@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type {
+  AppUser,
   Bill,
   Customer,
   HeldBill,
@@ -65,10 +66,15 @@ interface MobilePosDB extends DBSchema {
     value: SyncQueueItem;
     indexes: { 'by-created': string };
   };
+  users: {
+    key: string;
+    value: AppUser;
+    indexes: { 'by-email': string; 'by-pin': string };
+  };
 }
 
 const DB_NAME = 'mobile-pos-local-v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const DEFAULT_SHOP_ID = '00000000-0000-4000-8000-000000000001';
 
 let dbPromise: Promise<IDBPDatabase<MobilePosDB>> | null = null;
@@ -118,6 +124,11 @@ export function getLocalDb(): Promise<IDBPDatabase<MobilePosDB>> {
           const sq = db.createObjectStore('sync_queue', { keyPath: 'id' });
           sq.createIndex('by-created', 'createdAt');
         }
+        if (!db.objectStoreNames.contains('users')) {
+          const users = db.createObjectStore('users', { keyPath: 'id' });
+          users.createIndex('by-email', 'email', { unique: true });
+          users.createIndex('by-pin', 'pin');
+        }
       },
     });
   }
@@ -127,6 +138,25 @@ export function getLocalDb(): Promise<IDBPDatabase<MobilePosDB>> {
 export async function ensureSeededDatabase(): Promise<ShopProfile> {
   const db = await getLocalDb();
   const profiles = await db.getAll('shop_profile');
+
+  // Ensure default owner user exists even on upgraded DBs
+  const existingUsers = await db.getAll('users');
+  if (existingUsers.length === 0) {
+    const now = new Date().toISOString();
+    const shopId = profiles[0]?.id ?? DEFAULT_SHOP_ID;
+    await db.put('users', {
+      id: 'user-owner-1',
+      shopId,
+      name: profiles[0]?.ownerName ?? 'Rajesh Sharma',
+      email: 'owner@gmail.com',
+      pin: '1234',
+      role: 'owner',
+      authProvider: 'pin',
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
 
   if (profiles.length > 0) {
     return profiles[0];

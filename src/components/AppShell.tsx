@@ -8,15 +8,18 @@ import {
   Cloud,
   CloudOff,
   FileSpreadsheet,
+  Lock,
   Package,
   RefreshCw,
   ShoppingCart,
   Store,
   Users,
 } from 'lucide-react';
+import { AuthGate } from '@/components/AuthGate';
+import { getActiveSessionUser, setActiveSessionUser } from '@/lib/auth/user-auth';
 import { ensureSeededDatabase } from '@/lib/db/local-db';
 import { getPendingSyncCount, runCloudSync } from '@/lib/sync/sync-engine';
-import type { ShopProfile } from '@/types/pos';
+import type { AppUser, ShopProfile } from '@/types/pos';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Bill', icon: ShoppingCart },
@@ -29,6 +32,8 @@ const NAV_ITEMS = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [shop, setShop] = useState<ShopProfile | null>(null);
+  const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   const [pendingSync, setPendingSync] = useState(0);
   const [syncing, setSyncing] = useState(false);
@@ -37,10 +42,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     try {
       const profile = await ensureSeededDatabase();
       setShop(profile);
+      setCurrentUser(getActiveSessionUser());
+      setAuthChecked(true);
       const count = await getPendingSyncCount();
       setPendingSync(count);
     } catch {
-      // Ignore during SSR or first mount
+      setAuthChecked(true);
     }
   }, []);
 
@@ -82,6 +89,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const handleLock = () => {
+    setActiveSessionUser(null);
+    setCurrentUser(null);
+  };
+
+  if (authChecked && !currentUser) {
+    return (
+      <AuthGate
+        shopId={shop?.id ?? '00000000-0000-4000-8000-000000000001'}
+        shopName={shop?.name ?? 'ShopPulse Mobile POS'}
+        onAuthenticated={(user) => setCurrentUser(user)}
+      />
+    );
+  }
+
   return (
     <div className="mx-auto flex min-h-dvh max-w-4xl flex-col bg-slate-50 pb-20 md:pb-6">
       {/* Top Bar */}
@@ -120,6 +142,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
             <span>{pendingSync > 0 ? `${pendingSync} queued` : 'Synced'}</span>
           </button>
+
+          {currentUser && (
+            <button
+              type="button"
+              onClick={handleLock}
+              title={`Signed in as ${currentUser.name} (${currentUser.role}) — Tap to lock`}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            >
+              <Lock className="h-3.5 w-3.5 text-emerald-400" />
+              <span className="hidden sm:inline">{currentUser.name.split(' ')[0]}</span>
+            </button>
+          )}
         </div>
       </header>
 

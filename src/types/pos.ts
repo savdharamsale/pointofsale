@@ -2,6 +2,21 @@ export type CloudProvider = 'supabase' | 'aws';
 
 export type PaymentMethod = 'cash' | 'upi' | 'card' | 'credit';
 
+export type UserRole = 'owner' | 'manager' | 'cashier';
+
+export interface AppUser {
+  id: string;
+  shopId: string;
+  name: string;
+  email: string; // Gmail / email address
+  pin: string; // 4-6 digit PIN
+  role: UserRole;
+  authProvider: 'pin' | 'google';
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type UnitType = 'pcs' | 'kg' | 'g' | 'L' | 'ml' | 'pack' | 'box' | 'dozen';
 
 export interface ShopProfile {

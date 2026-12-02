@@ -7,6 +7,8 @@ import {
   shopProductFromMaster,
 } from '@/lib/pos/calculations';
 import { billsToCsv, inventoryToCsv } from '@/lib/pos/export-csv';
+import { parseVendorPurchaseCsv, vendorPurchaseTemplateCsv } from '@/lib/pos/vendor-import';
+import { validateGmailOrEmail, validatePin } from '@/lib/auth/user-auth';
 import { MASTER_CATALOG_SEED } from '@/lib/data/master-catalog-seed';
 import { getCloudAdapter } from '@/lib/cloud';
 import type { Bill } from '@/types/pos';
@@ -159,5 +161,27 @@ describe('Master Catalog & Production Utilities', () => {
   it('defaults cloud adapter to supabase when env is unset', () => {
     const adapter = getCloudAdapter();
     expect(adapter.providerName).toBe('supabase');
+  });
+
+  it('validates PINs and Gmail addresses for user login & creation', () => {
+    expect(validatePin('1234')).toBe(true);
+    expect(validatePin('123456')).toBe(true);
+    expect(validatePin('12')).toBe(false);
+    expect(validatePin('abcd')).toBe(false);
+
+    expect(validateGmailOrEmail('owner@gmail.com')).toBe(true);
+    expect(validateGmailOrEmail('not-an-email')).toBe(false);
+  });
+
+  it('parses vendor purchase Excel/CSV template rows accurately', () => {
+    const csv = vendorPurchaseTemplateCsv();
+    const result = parseVendorPurchaseCsv(csv);
+    expect(result.skippedRows).toBe(0);
+    expect(result.items).toHaveLength(2);
+    expect(result.items[0].barcode).toBe('8901058851228');
+    expect(result.items[0].qty).toBe(24);
+    expect(result.items[0].costPrice).toBe(11.5);
+    expect(result.items[0].sellingPrice).toBe(14);
+    expect(result.items[0].lineTotal).toBe(276);
   });
 });

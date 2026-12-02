@@ -1,23 +1,34 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
   Plus,
   Trash2,
   Truck,
+  Upload,
 } from 'lucide-react';
 import { BarcodeScannerModal } from '@/components/BarcodeScannerModal';
 import { QuickAddProductModal } from '@/components/QuickAddProductModal';
+import {
+  VendorItemPromptModal,
+  type VendorPromptDraft,
+} from '@/components/VendorItemPromptModal';
 import { ensureSeededDatabase, getLocalDb } from '@/lib/db/local-db';
 import { roundCurrency } from '@/lib/pos/calculations';
+import { downloadCsvFile } from '@/lib/pos/export-csv';
 import {
   lookupBarcode,
   processVendorInvoice,
   saveVendor,
 } from '@/lib/pos/repository';
+import {
+  parseVendorPurchaseCsv,
+  vendorPurchaseTemplateCsv,
+} from '@/lib/pos/vendor-import';
 import type {
   ShopProfile,
   Vendor,
@@ -37,6 +48,8 @@ export default function VendorsPage() {
   const [barcodeInput, setBarcodeInput] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
+  const [promptDraft, setPromptDraft] = useState<VendorPromptDraft | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [showNewVendor, setShowNewVendor] = useState(false);
   const [newVendorName, setNewVendorName] = useState('');
   const [newVendorPhone, setNewVendorPhone] = useState('');
@@ -91,55 +104,57 @@ export default function VendorsPage() {
     const res = await lookupBarcode(barcode);
     if (res.source === 'shop_inventory' && res.shopProduct) {
       const p = res.shopProduct;
-      setItems((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          barcode: p.barcode,
-          productName: p.name,
-          brand: p.brand,
-          category: p.category,
-          unit: p.unit,
-          packSize: p.packSize,
-          qty: 10,
-          costPrice: p.costPrice,
-          mrp: p.mrp,
-          sellingPrice: p.sellingPrice,
-          taxRate: p.taxRate,
-          hsnCode: p.hsnCode,
-          lineTotal: roundCurrency(10 * p.costPrice),
-        },
-      ]);
-      showToast(`Auto-filled ${p.name} from Shop Inventory`);
+      setPromptDraft({
+        barcode: p.barcode,
+        productName: p.name,
+        brand: p.brand,
+        category: p.category,
+        unit: p.unit,
+        packSize: p.packSize,
+        defaultCostPrice: p.costPrice,
+        defaultSellingPrice: p.sellingPrice,
+        defaultMrp: p.mrp,
+        taxRate: p.taxRate,
+        hsnCode: p.hsnCode,
+      });
       return;
     }
 
     if ((res.source === 'master_local' || res.source === 'master_cloud') && res.masterProduct) {
       const m = res.masterProduct;
-      setItems((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          barcode: m.barcode,
-          productName: m.name,
-          brand: m.brand,
-          category: m.category,
-          unit: m.unit,
-          packSize: m.packSize,
-          qty: 10,
-          costPrice: m.defaultCostPrice,
-          mrp: m.mrp,
-          sellingPrice: m.defaultSellingPrice,
-          taxRate: m.taxRate,
-          hsnCode: m.hsnCode,
-          lineTotal: roundCurrency(10 * m.defaultCostPrice),
-        },
-      ]);
-      showToast(`Auto-filled ${m.name} from Master Catalog`);
+      setPromptDraft({
+        barcode: m.barcode,
+        productName: m.name,
+        brand: m.brand,
+        category: m.category,
+        unit: m.unit,
+        packSize: m.packSize,
+        defaultCostPrice: m.defaultCostPrice,
+        defaultSellingPrice: m.defaultSellingPrice,
+        defaultMrp: m.mrp,
+        taxRate: m.taxRate,
+        hsnCode: m.hsnCode,
+      });
       return;
     }
 
     setQuickAddBarcode(barcode);
+  };
+
+  const handleExcelCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const { items: parsed, skippedRows } = parseVendorPurchaseCsv(text);
+    if (parsed.length === 0) {
+      showToast('No valid rows found. Download the Excel/CSV template to see the required columns.');
+    } else {
+      setItems((prev) => [...prev, ...parsed]);
+      showToast(
+        `Imported ${parsed.length} items from ${file.name}${skippedRows > 0 ? ` (${skippedRows} skipped)` : ''}`,
+      );
+    }
+    e.target.value = '';
   };
 
   const updateItemField = (
@@ -343,6 +358,38 @@ export default function VendorsPage() {
           </button>
         </form>
 
+        {/* Excel / CSV Bulk Purchase Import */}
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+          <span className="text-[11px] font-medium text-slate-600">
+            Bulk Excel/CSV Purchase:
+          </span>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            onChange={handleExcelCsvUpload}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Import Excel / CSV
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsvFile('vendor-purchase-template.csv', vendorPurchaseTemplateCsv())
+            }
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Sample Template
+          </button>
+        </div>
+
         {/* Invoice Line Items */}
         {items.length > 0 && (
           <div className="space-y-2">
@@ -483,6 +530,16 @@ export default function VendorsPage() {
         title="Scan Vendor Invoice Product"
         onClose={() => setScannerOpen(false)}
         onDetected={handleBarcodeForInvoice}
+      />
+
+      <VendorItemPromptModal
+        draft={promptDraft}
+        currency={currency}
+        onClose={() => setPromptDraft(null)}
+        onConfirm={(item) => {
+          setItems((prev) => [...prev, item]);
+          showToast(`Added ${item.qty} × ${item.productName}`);
+        }}
       />
 
       <QuickAddProductModal
