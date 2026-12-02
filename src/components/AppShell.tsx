@@ -53,7 +53,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setIsOnline(typeof navigator !== 'undefined' ? navigator.onLine : true);
-    refreshStatus();
+    refreshStatus().then(() => {
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        void handleSync();
+      }
+    });
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => undefined);

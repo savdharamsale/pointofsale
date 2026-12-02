@@ -221,6 +221,15 @@ export function AuthGate({ shopId, shopName, onAuthenticated }: AuthGateProps) {
               </button>
             </div>
 
+            <button
+              type="button"
+              disabled={loading || pin.length < 4}
+              onClick={() => void attemptPinLogin(pin)}
+              className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {loading ? 'Unlocking...' : 'Unlock POS'}
+            </button>
+
             <p className="text-center text-[11px] text-slate-400">
               Default Owner PIN: <span className="font-mono font-semibold text-slate-600">1234</span>
             </p>

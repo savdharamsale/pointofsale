@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { ensureSeededDatabase, getLocalDb } from '@/lib/db/local-db';
+import { enqueueSync, ensureSeededDatabase, getLocalDb } from '@/lib/db/local-db';
 import type { AppUser, UserRole } from '@/types/pos';
 
 const SESSION_KEY = 'shoppulse_active_user_v1';
@@ -82,6 +82,7 @@ export async function createAppUser(input: {
   };
 
   await db.put('users', user);
+  await enqueueSync('app_user', user.id, user);
   return user;
 }
 
@@ -91,10 +92,31 @@ export async function loginWithPin(pin: string): Promise<AppUser> {
     throw new Error('Enter a 4 to 6 digit PIN.');
   }
 
-  await ensureSeededDatabase();
+  const profile = await ensureSeededDatabase();
   const db = await getLocalDb();
-  const matches = await db.getAllFromIndex('users', 'by-pin', cleanPin);
-  const active = matches.find((u) => u.isActive);
+  const allUsers = await db.getAll('users');
+  let active = allUsers.find((u) => u.pin === cleanPin && u.isActive);
+
+  // Fallback: if default PIN 1234 is entered on a fresh/empty users store, ensure owner exists
+  if (!active && cleanPin === '1234' && allUsers.length === 0) {
+    const now = new Date().toISOString();
+    const fallbackOwner: AppUser = {
+      id: 'user-owner-1',
+      shopId: profile.id,
+      name: profile.ownerName || 'Shop Owner',
+      email: 'owner@gmail.com',
+      pin: '1234',
+      role: 'owner',
+      authProvider: 'pin',
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await db.put('users', fallbackOwner);
+    await enqueueSync('app_user', fallbackOwner.id, fallbackOwner);
+    active = fallbackOwner;
+  }
+
   if (!active) {
     throw new Error('Invalid PIN or inactive user.');
   }

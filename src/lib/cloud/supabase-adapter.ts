@@ -27,7 +27,8 @@ export class SupabaseCloudAdapter implements CloudBackendAdapter {
   }
 
   isConfigured(): boolean {
-    return this.client !== null;
+    // In the browser, /api/sync proxies to server-side Supabase env vars even if NEXT_PUBLIC_* is unset
+    return this.client !== null || typeof window !== 'undefined';
   }
 
   async fetchMasterProductByBarcode(barcode: string): Promise<MasterProduct | null> {
@@ -265,7 +266,30 @@ export class SupabaseCloudAdapter implements CloudBackendAdapter {
     const syncedIds: string[] = [];
     const failed: Array<{ id: string; error: string }> = [];
 
-    if (!this.isConfigured()) {
+    if (items.length === 0) {
+      return { syncedIds, failed };
+    }
+
+    // Prefer server-side /api/sync so Vercel Supabase integration env vars & service role work seamlessly
+    if (typeof window !== 'undefined') {
+      try {
+        const res = await fetch('/api/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as CloudSyncResult & { configured?: boolean };
+          if (data.configured !== false) {
+            return { syncedIds: data.syncedIds ?? [], failed: data.failed ?? [] };
+          }
+        }
+      } catch {
+        // Fall through to direct client if /api/sync is unreachable
+      }
+    }
+
+    if (!this.client) {
       return { syncedIds, failed };
     }
 

@@ -198,7 +198,8 @@ export type SyncEntityType =
   | 'vendor_invoice'
   | 'bill'
   | 'stock_movement'
-  | 'master_product';
+  | 'master_product'
+  | 'app_user';
 
 export interface SyncQueueItem {
   id: string;

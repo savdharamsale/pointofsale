@@ -85,6 +85,9 @@ export function getLocalDb(): Promise<IDBPDatabase<MobilePosDB>> {
   }
   if (!dbPromise) {
     dbPromise = openDB<MobilePosDB>(DB_NAME, DB_VERSION, {
+      blocking(_currentVersion, _blockedVersion, event) {
+        (event.target as IDBDatabase | null)?.close();
+      },
       upgrade(db) {
         if (!db.objectStoreNames.contains('shop_profile')) {
           db.createObjectStore('shop_profile', { keyPath: 'id' });
@@ -194,6 +197,7 @@ export async function ensureSeededDatabase(): Promise<ShopProfile> {
   }
 
   if (profiles.length > 0) {
+    await enqueueInitialSeedIfNeeded(db);
     return profiles[0];
   }
 
@@ -246,7 +250,47 @@ export async function ensureSeededDatabase(): Promise<ShopProfile> {
   });
 
   await tx.done;
+  await enqueueInitialSeedIfNeeded(db);
   return defaultProfile;
+}
+
+const INITIAL_SYNC_FLAG = 'shoppulse_initial_seed_queued_v2';
+
+async function enqueueInitialSeedIfNeeded(db: IDBPDatabase<MobilePosDB>): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (window.localStorage.getItem(INITIAL_SYNC_FLAG) === '1') return;
+
+  const [profiles, masters, prods, vendors, customers, users] = await Promise.all([
+    db.getAll('shop_profile'),
+    db.getAll('master_products'),
+    db.getAll('products'),
+    db.getAll('vendors'),
+    db.getAll('customers'),
+    db.getAll('users'),
+  ]);
+
+  const tx = db.transaction('sync_queue', 'readwrite');
+  const ts = new Date().toISOString();
+  const putSync = (entityType: SyncQueueItem['entityType'], entityId: string, payload: unknown) =>
+    tx.store.put({
+      id: `init:${entityType}:${entityId}`,
+      entityType,
+      entityId,
+      action: 'upsert',
+      payload,
+      attempts: 0,
+      createdAt: ts,
+    });
+
+  for (const p of profiles) await putSync('shop_profile', p.id, p);
+  for (const m of masters) await putSync('master_product', m.barcode, m);
+  for (const prod of prods) await putSync('product', prod.id, prod);
+  for (const v of vendors) await putSync('vendor', v.id, v);
+  for (const c of customers) await putSync('customer', c.id, c);
+  for (const u of users) await putSync('app_user', u.id, u);
+  await tx.done;
+
+  window.localStorage.setItem(INITIAL_SYNC_FLAG, '1');
 }
 
 export async function enqueueSync(
