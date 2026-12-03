@@ -92,29 +92,53 @@ export async function loginWithPin(pin: string): Promise<AppUser> {
     throw new Error('Enter a 4 to 6 digit PIN.');
   }
 
-  const profile = await ensureSeededDatabase();
-  const db = await getLocalDb();
-  const allUsers = await db.getAll('users');
-  let active = allUsers.find((u) => u.pin === cleanPin && u.isActive);
+  let active: AppUser | undefined;
+  let shopId = '00000000-0000-4000-8000-000000000001';
+  let ownerName = 'Shop Owner';
 
-  // Fallback: if default PIN 1234 is entered on a fresh/empty users store, ensure owner exists
-  if (!active && cleanPin === '1234' && allUsers.length === 0) {
-    const now = new Date().toISOString();
-    const fallbackOwner: AppUser = {
-      id: 'user-owner-1',
-      shopId: profile.id,
-      name: profile.ownerName || 'Shop Owner',
-      email: 'owner@gmail.com',
-      pin: '1234',
-      role: 'owner',
-      authProvider: 'pin',
-      isActive: true,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await db.put('users', fallbackOwner);
-    await enqueueSync('app_user', fallbackOwner.id, fallbackOwner);
-    active = fallbackOwner;
+  try {
+    const profile = await ensureSeededDatabase();
+    shopId = profile.id;
+    ownerName = profile.ownerName || ownerName;
+    const db = await getLocalDb();
+    const allUsers = await db.getAll('users');
+    active = allUsers.find((u) => u.pin === cleanPin && u.isActive);
+
+    if (!active && cleanPin === '1234' && allUsers.length === 0) {
+      const now = new Date().toISOString();
+      const fallbackOwner: AppUser = {
+        id: 'user-owner-1',
+        shopId,
+        name: ownerName,
+        email: 'owner@gmail.com',
+        pin: '1234',
+        role: 'owner',
+        authProvider: 'pin',
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.put('users', fallbackOwner);
+      await enqueueSync('app_user', fallbackOwner.id, fallbackOwner);
+      active = fallbackOwner;
+    }
+  } catch {
+    // If IndexedDB fails (e.g. private mode or older schema conflict), allow default owner PIN 1234
+    if (cleanPin === '1234') {
+      const now = new Date().toISOString();
+      active = {
+        id: 'user-owner-1',
+        shopId,
+        name: ownerName,
+        email: 'owner@gmail.com',
+        pin: '1234',
+        role: 'owner',
+        authProvider: 'pin',
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+    }
   }
 
   if (!active) {
