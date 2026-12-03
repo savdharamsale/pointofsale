@@ -231,7 +231,7 @@ export function AuthGate({ shopId, shopName, onAuthenticated }: AuthGateProps) {
             </button>
 
             <p className="text-center text-[11px] text-slate-400">
-              Default Owner PIN: <span className="font-mono font-semibold text-slate-600">1234</span>
+              Default Owner PIN: <span className="font-mono font-semibold text-slate-600">1234</span> • Build v1.2
             </p>
           </div>
         )}
