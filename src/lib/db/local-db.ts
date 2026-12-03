@@ -138,7 +138,19 @@ export function getLocalDb(): Promise<IDBPDatabase<MobilePosDB>> {
   return dbPromise;
 }
 
-export async function ensureSeededDatabase(): Promise<ShopProfile> {
+let seedPromise: Promise<ShopProfile> | null = null;
+
+export function ensureSeededDatabase(): Promise<ShopProfile> {
+  if (!seedPromise) {
+    seedPromise = runEnsureSeededDatabase().catch((err) => {
+      seedPromise = null;
+      throw err;
+    });
+  }
+  return seedPromise;
+}
+
+async function runEnsureSeededDatabase(): Promise<ShopProfile> {
   const db = await getLocalDb();
   const profiles = await db.getAll('shop_profile');
 
@@ -161,42 +173,40 @@ export async function ensureSeededDatabase(): Promise<ShopProfile> {
     });
   }
 
-  const shopId = profiles[0]?.id ?? DEFAULT_SHOP_ID;
-
-  // Ensure all Master Catalog & starter Shop Inventory items exist (upgrades older IndexedDBs cleanly)
-  const existingMasterCount = await db.count('master_products');
-  if (existingMasterCount < MASTER_CATALOG_SEED.length) {
-    const syncTx = db.transaction(['master_products', 'products'], 'readwrite');
-    for (const mp of MASTER_CATALOG_SEED) {
-      await syncTx.objectStore('master_products').put(mp);
-      const existingShopProd = await syncTx.objectStore('products').index('by-barcode').get(mp.barcode);
-      if (!existingShopProd) {
-        await syncTx.objectStore('products').put({
-          id: `prod-seed-${mp.barcode}`,
-          shopId,
-          barcode: mp.barcode,
-          masterBarcode: mp.barcode,
-          sku: mp.sku,
-          name: mp.name,
-          brand: mp.brand,
-          category: mp.category,
-          unit: mp.unit,
-          packSize: mp.packSize,
-          mrp: mp.mrp,
-          sellingPrice: mp.defaultSellingPrice,
-          costPrice: mp.defaultCostPrice,
-          taxRate: mp.taxRate,
-          hsnCode: mp.hsnCode,
-          stockQty: 24,
-          lowStockThreshold: 5,
-          updatedAt: new Date().toISOString(),
-        });
-      }
-    }
-    await syncTx.done;
-  }
-
   if (profiles.length > 0) {
+    const shopId = profiles[0].id;
+    const existingMasterCount = await db.count('master_products');
+    if (existingMasterCount < MASTER_CATALOG_SEED.length) {
+      const syncTx = db.transaction(['master_products', 'products'], 'readwrite');
+      for (const mp of MASTER_CATALOG_SEED) {
+        await syncTx.objectStore('master_products').put(mp);
+        const existingShopProd = await syncTx.objectStore('products').index('by-barcode').get(mp.barcode);
+        if (!existingShopProd) {
+          await syncTx.objectStore('products').put({
+            id: `prod-seed-${mp.barcode}`,
+            shopId,
+            barcode: mp.barcode,
+            masterBarcode: mp.barcode,
+            sku: mp.sku,
+            name: mp.name,
+            brand: mp.brand,
+            category: mp.category,
+            unit: mp.unit,
+            packSize: mp.packSize,
+            mrp: mp.mrp,
+            sellingPrice: mp.defaultSellingPrice,
+            costPrice: mp.defaultCostPrice,
+            taxRate: mp.taxRate,
+            hsnCode: mp.hsnCode,
+            stockQty: 24,
+            lowStockThreshold: 5,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+      await syncTx.done;
+    }
+
     await enqueueInitialSeedIfNeeded(db);
     return profiles[0];
   }
