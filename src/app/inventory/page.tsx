@@ -7,8 +7,10 @@ import {
   Database,
   Download,
   Package,
+  Pencil,
   Plus,
   Search,
+  X,
 } from 'lucide-react';
 import { BarcodeScannerModal } from '@/components/BarcodeScannerModal';
 import { QuickAddProductModal } from '@/components/QuickAddProductModal';
@@ -18,8 +20,9 @@ import {
   addMasterProductToShopInventory,
   adjustProductStock,
   lookupBarcode,
+  updateShopProduct,
 } from '@/lib/pos/repository';
-import type { MasterProduct, ShopProduct, ShopProfile } from '@/types/pos';
+import type { MasterProduct, ShopProduct, ShopProfile, UnitType } from '@/types/pos';
 
 export default function InventoryPage() {
   const [shop, setShop] = useState<ShopProfile | null>(null);
@@ -29,6 +32,7 @@ export default function InventoryPage() {
   const [search, setSearch] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
+  const [editingProduct, setEditingProduct] = useState<ShopProduct | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -214,6 +218,14 @@ export default function InventoryPage() {
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
+                    onClick={() => setEditingProduct(p)}
+                    title="Edit product details"
+                    className="h-8 w-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleAdjustStock(p, -1)}
                     className="h-8 w-8 rounded-lg border border-slate-200 bg-slate-50 text-sm font-bold text-slate-700 hover:bg-slate-100"
                   >
@@ -301,6 +313,173 @@ export default function InventoryPage() {
           showToast(`Added ${created.name}`);
         }}
       />
+
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/70 sm:items-center sm:p-4">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Edit Product Details</h3>
+                <p className="text-[11px] text-slate-500">Barcode: {editingProduct.barcode}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingProduct(null)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await updateShopProduct(editingProduct);
+                setEditingProduct(null);
+                await loadData();
+                showToast(`Updated ${editingProduct.name}`);
+              }}
+              className="mt-3 space-y-2.5 text-xs"
+            >
+              <div>
+                <label className="block font-medium text-slate-700">Product Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editingProduct.name}
+                  onChange={(e) => setEditingProduct({ ...editingProduct, name: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-medium text-slate-700">Brand</label>
+                  <input
+                    type="text"
+                    value={editingProduct.brand}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, brand: e.target.value })}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700">Category</label>
+                  <input
+                    type="text"
+                    value={editingProduct.category}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, category: e.target.value })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-medium text-slate-700">Pack Size</label>
+                  <input
+                    type="text"
+                    value={editingProduct.packSize}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, packSize: e.target.value })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700">Unit</label>
+                  <select
+                    value={editingProduct.unit}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, unit: e.target.value as UnitType })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                  >
+                    {(['pcs', 'pack', 'kg', 'g', 'L', 'ml', 'box', 'dozen'] as const).map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block font-medium text-slate-700">MRP</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editingProduct.mrp}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, mrp: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700">Sell Price</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editingProduct.sellingPrice}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        sellingPrice: Number(e.target.value),
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700">Cost Price</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editingProduct.costPrice}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, costPrice: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-medium text-slate-700">GST %</label>
+                  <input
+                    type="number"
+                    value={editingProduct.taxRate}
+                    onChange={(e) =>
+                      setEditingProduct({ ...editingProduct, taxRate: Number(e.target.value) })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-700">Low Stock Alert</label>
+                  <input
+                    type="number"
+                    value={editingProduct.lowStockThreshold}
+                    onChange={(e) =>
+                      setEditingProduct({
+                        ...editingProduct,
+                        lowStockThreshold: Number(e.target.value),
+                      })
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+              >
+                Save Product Changes
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

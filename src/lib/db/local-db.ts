@@ -264,7 +264,7 @@ async function runEnsureSeededDatabase(): Promise<ShopProfile> {
   return defaultProfile;
 }
 
-const INITIAL_SYNC_FLAG = 'shoppulse_initial_seed_queued_v2';
+const INITIAL_SYNC_FLAG = 'shoppulse_initial_seed_queued_v3';
 
 async function enqueueInitialSeedIfNeeded(db: IDBPDatabase<MobilePosDB>): Promise<void> {
   if (typeof window === 'undefined') return;

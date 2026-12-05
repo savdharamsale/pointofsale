@@ -28,11 +28,49 @@ function getServerSupabaseClient(): SupabaseClient | null {
   });
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const client = getServerSupabaseClient();
+  const pull = request.nextUrl.searchParams.get('pull') === 'true';
+  const shopId = request.nextUrl.searchParams.get('shopId');
+
+  if (!pull) {
+    return NextResponse.json({
+      configured: client !== null,
+      provider: 'supabase',
+    });
+  }
+
+  if (!client) {
+    return NextResponse.json({ configured: false, error: 'Supabase not configured' }, { status: 200 });
+  }
+
+  if (!shopId) {
+    return NextResponse.json({ error: 'Missing shopId' }, { status: 400 });
+  }
+
+  const [shopsRes, mastersRes, prodsRes, custsRes, vendorsRes, billsRes, usersRes] =
+    await Promise.all([
+      client.from('shops').select('*').eq('id', shopId).limit(1),
+      client.from('master_products').select('*').limit(500),
+      client.from('products').select('*').eq('shop_id', shopId).limit(1000),
+      client.from('customers').select('*').eq('shop_id', shopId).limit(1000),
+      client.from('vendors').select('*').eq('shop_id', shopId).limit(500),
+      client.from('bills').select('*, bill_items(*)').eq('shop_id', shopId).order('created_at', { ascending: false }).limit(500),
+      client.from('app_users').select('*').eq('shop_id', shopId).limit(100),
+    ]);
+
   return NextResponse.json({
-    configured: client !== null,
+    configured: true,
     provider: 'supabase',
+    data: {
+      shop: shopsRes.data?.[0] ?? null,
+      masterProducts: mastersRes.data ?? [],
+      products: prodsRes.data ?? [],
+      customers: custsRes.data ?? [],
+      vendors: vendorsRes.data ?? [],
+      bills: billsRes.data ?? [],
+      users: usersRes.data ?? [],
+    },
   });
 }
 

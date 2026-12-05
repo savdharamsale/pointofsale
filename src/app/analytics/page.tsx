@@ -16,7 +16,7 @@ import { createAppUser, listUsers, toggleUserActive } from '@/lib/auth/user-auth
 import { getCloudAdapter } from '@/lib/cloud';
 import { ensureSeededDatabase } from '@/lib/db/local-db';
 import { computeAnalyticsSnapshot, saveShopProfile } from '@/lib/pos/repository';
-import { getPendingSyncCount, runCloudSync } from '@/lib/sync/sync-engine';
+import { getPendingSyncCount, pullFromSupabase, runCloudSync } from '@/lib/sync/sync-engine';
 import type { AnalyticsSnapshot, AppUser, ShopProfile, UserRole } from '@/types/pos';
 
 export default function AnalyticsPage() {
@@ -68,6 +68,24 @@ export default function AnalyticsPage() {
           ? res.error
           : `Synced ${res.synced} records to ${cloud.providerName.toUpperCase()}.`,
       );
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handlePullCloud = async () => {
+    if (!shop) return;
+    setSyncing(true);
+    try {
+      const res = await pullFromSupabase(shop.id);
+      if (res.ok) {
+        await loadData();
+        setSyncMessage(
+          `Pulled ${res.counts.products} products, ${res.counts.customers} customers, ${res.counts.users} users from Supabase.`,
+        );
+      } else {
+        setSyncMessage(res.error ?? 'Could not pull from Supabase');
+      }
     } finally {
       setSyncing(false);
     }
@@ -217,15 +235,25 @@ export default function AnalyticsPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleManualSync}
-            disabled={syncing}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            Sync ({pendingSync})
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePullCloud}
+              disabled={syncing}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Pull
+            </button>
+            <button
+              type="button"
+              onClick={handleManualSync}
+              disabled={syncing}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              Sync ({pendingSync})
+            </button>
+          </div>
         </div>
 
         {syncMessage && (

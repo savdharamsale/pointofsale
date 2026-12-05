@@ -441,6 +441,17 @@ export async function removeHeldBill(id: string): Promise<void> {
   await db.delete('held_bills', id);
 }
 
+export async function updateShopProduct(product: ShopProduct): Promise<ShopProduct> {
+  const db = await getLocalDb();
+  const updated: ShopProduct = {
+    ...product,
+    updatedAt: new Date().toISOString(),
+  };
+  await db.put('products', updated);
+  await enqueueSync('product', updated.id, updated);
+  return updated;
+}
+
 export async function adjustProductStock(
   productId: string,
   newQty: number,
