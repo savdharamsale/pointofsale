@@ -70,14 +70,14 @@ export default function VendorsPage() {
     setShop(profile);
     const db = await getLocalDb();
     const [allVendors, allInvoices] = await Promise.all([
-      db.getAll('vendors'),
-      db.getAllFromIndex('vendor_invoices', 'by-date'),
+      db.getAllFromIndex('vendors', 'by-shop', profile.id),
+      db.getAllFromIndex('vendor_invoices', 'by-shop', profile.id),
     ]);
     setVendors(allVendors);
     if (allVendors.length > 0 && !selectedVendorId) {
       setSelectedVendorId(allVendors[0].id);
     }
-    setInvoices(allInvoices.reverse());
+    setInvoices(allInvoices.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
   }, [selectedVendorId]);
 
   useEffect(() => {

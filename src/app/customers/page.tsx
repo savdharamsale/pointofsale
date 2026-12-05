@@ -21,11 +21,11 @@ export default function CustomersAndBillsPage() {
     setShop(profile);
     const db = await getLocalDb();
     const [allCust, allBills] = await Promise.all([
-      db.getAll('customers'),
-      db.getAllFromIndex('bills', 'by-created'),
+      db.getAllFromIndex('customers', 'by-shop', profile.id),
+      db.getAllFromIndex('bills', 'by-shop', profile.id),
     ]);
     setCustomers(allCust.sort((a, b) => b.totalSpent - a.totalSpent));
-    setBills(allBills.reverse());
+    setBills(allBills.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
   }, []);
 
   useEffect(() => {

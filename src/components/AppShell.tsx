@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState, useCallback } from 'react';
 import {
   BarChart3,
+  Building2,
   Cloud,
   CloudOff,
   FileSpreadsheet,
@@ -146,6 +147,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
             <span>{pendingSync > 0 ? `${pendingSync} queued` : 'Synced'}</span>
           </button>
+
+          <Link
+            href="/admin"
+            title="SaaS Admin: Create & Switch Stores"
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+          >
+            <Building2 className="h-3.5 w-3.5 text-amber-400" />
+            <span className="hidden sm:inline">Stores</span>
+          </Link>
 
           {currentUser && (
             <button

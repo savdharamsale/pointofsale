@@ -45,7 +45,7 @@ export default function InventoryPage() {
     setShop(profile);
     const db = await getLocalDb();
     const [prods, masters] = await Promise.all([
-      db.getAll('products'),
+      db.getAllFromIndex('products', 'by-shop', profile.id),
       db.getAll('master_products'),
     ]);
     setProducts(prods.sort((a, b) => a.name.localeCompare(b.name)));

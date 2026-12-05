@@ -77,7 +77,7 @@ export default function PosBillingPage() {
     setShop(profile);
     const db = await getLocalDb();
     const [allProds, allHeld] = await Promise.all([
-      db.getAll('products'),
+      db.getAllFromIndex('products', 'by-shop', profile.id),
       db.getAll('held_bills'),
     ]);
     setProducts(allProds.sort((a, b) => a.name.localeCompare(b.name)));

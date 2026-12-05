@@ -1,5 +1,11 @@
 import { getCloudAdapter } from '@/lib/cloud';
-import { enqueueSync, ensureSeededDatabase, getLocalDb } from '@/lib/db/local-db';
+import { createInitialVendors, MASTER_CATALOG_SEED } from '@/lib/data/master-catalog-seed';
+import {
+  enqueueSync,
+  ensureSeededDatabase,
+  getActiveShopId,
+  getLocalDb,
+} from '@/lib/db/local-db';
 import {
   computeBillTotals,
   generateBillNumber,
@@ -40,7 +46,9 @@ export async function lookupBarcode(barcode: string): Promise<BarcodeLookupResul
   if (!clean) return { source: 'not_found' };
 
   const db = await getLocalDb();
-  const shopProd = await db.getFromIndex('products', 'by-barcode', clean);
+  const activeShopId = getActiveShopId();
+  const shopProds = await db.getAllFromIndex('products', 'by-barcode', clean);
+  const shopProd = shopProds.find((p) => p.shopId === activeShopId);
   if (shopProd) {
     return { source: 'shop_inventory', shopProduct: shopProd };
   }
@@ -72,7 +80,8 @@ export async function addMasterProductToShopInventory(
   initialStock = 0,
 ): Promise<ShopProduct> {
   const db = await getLocalDb();
-  const existing = await db.getFromIndex('products', 'by-barcode', master.barcode);
+  const matches = await db.getAllFromIndex('products', 'by-barcode', master.barcode);
+  const existing = matches.find((p) => p.shopId === shopId);
   if (existing) return existing;
 
   const product = shopProductFromMaster(master, shopId, initialStock);
@@ -152,8 +161,9 @@ export async function findCustomerByPhone(phone: string): Promise<Customer | nul
   const normalized = normalizePhone(phone);
   if (normalized.length < 10) return null;
   const db = await getLocalDb();
-  const found = await db.getFromIndex('customers', 'by-phone', normalized);
-  return found ?? null;
+  const activeShopId = getActiveShopId();
+  const matches = await db.getAllFromIndex('customers', 'by-phone', normalized);
+  return matches.find((c) => c.shopId === activeShopId) ?? null;
 }
 
 export async function upsertCustomer(input: {
@@ -166,7 +176,8 @@ export async function upsertCustomer(input: {
 }): Promise<Customer> {
   const db = await getLocalDb();
   const normalized = normalizePhone(input.phone);
-  const existing = await db.getFromIndex('customers', 'by-phone', normalized);
+  const matches = await db.getAllFromIndex('customers', 'by-phone', normalized);
+  const existing = matches.find((c) => c.shopId === input.shopId);
   const now = new Date().toISOString();
 
   const customer: Customer = existing
@@ -355,7 +366,8 @@ export async function processVendorInvoice(input: {
   const productIndex = tx.objectStore('products').index('by-barcode');
 
   for (const item of input.items) {
-    const existing = await productIndex.get(item.barcode);
+    const matches = await productIndex.getAll(item.barcode);
+    const existing = matches.find((p) => p.shopId === input.shopId);
     let savedProduct: ShopProduct;
 
     if (existing) {
@@ -525,12 +537,12 @@ export async function saveVendor(vendor: Omit<Vendor, 'id' | 'createdAt' | 'upda
 }
 
 export async function computeAnalyticsSnapshot(): Promise<AnalyticsSnapshot> {
-  await ensureSeededDatabase();
+  const profile = await ensureSeededDatabase();
   const db = await getLocalDb();
   const [bills, products, invoices] = await Promise.all([
-    db.getAll('bills'),
-    db.getAll('products'),
-    db.getAll('vendor_invoices'),
+    db.getAllFromIndex('bills', 'by-shop', profile.id),
+    db.getAllFromIndex('products', 'by-shop', profile.id),
+    db.getAllFromIndex('vendor_invoices', 'by-shop', profile.id),
   ]);
 
   const todayKey = new Date().toISOString().slice(0, 10);
@@ -609,4 +621,68 @@ export async function computeAnalyticsSnapshot(): Promise<AnalyticsSnapshot> {
     lowStockProducts,
     dailyRevenue,
   };
+}
+
+export async function createNewStore(input: {
+  name: string;
+  ownerName: string;
+  phone: string;
+  address: string;
+  gstin?: string;
+  ownerEmail: string;
+  ownerPin: string;
+  paperWidthMm?: 58 | 80;
+  seedStarterCatalog?: boolean;
+}): Promise<ShopProfile> {
+  const db = await getLocalDb();
+  const now = new Date().toISOString();
+  const shopId = crypto.randomUUID();
+
+  const shop: ShopProfile = {
+    id: shopId,
+    name: input.name.trim(),
+    ownerName: input.ownerName.trim(),
+    phone: input.phone.trim(),
+    address: input.address.trim(),
+    gstin: input.gstin?.trim() || undefined,
+    currencySymbol: '₹',
+    taxInclusive: true,
+    receiptFooter: 'Thank you for shopping with us! Visit again.',
+    paperWidthMm: input.paperWidthMm ?? 58,
+    updatedAt: now,
+  };
+
+  await db.put('shop_profile', shop);
+  await enqueueSync('shop_profile', shop.id, shop);
+
+  const ownerUser = {
+    id: crypto.randomUUID(),
+    shopId,
+    name: input.ownerName.trim(),
+    email: input.ownerEmail.trim().toLowerCase(),
+    pin: input.ownerPin.trim() || '1234',
+    role: 'owner' as const,
+    authProvider: 'pin' as const,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.put('users', ownerUser);
+  await enqueueSync('app_user', ownerUser.id, ownerUser);
+
+  for (const v of createInitialVendors(shopId)) {
+    const vendor = { ...v, id: `${v.id}-${shopId.slice(0, 6)}` };
+    await db.put('vendors', vendor);
+    await enqueueSync('vendor', vendor.id, vendor);
+  }
+
+  if (input.seedStarterCatalog) {
+    for (const mp of MASTER_CATALOG_SEED) {
+      const prod = shopProductFromMaster(mp, shopId, 20);
+      await db.put('products', prod);
+      await enqueueSync('product', prod.id, prod);
+    }
+  }
+
+  return shop;
 }
