@@ -207,7 +207,8 @@ export default function PosBillingPage() {
 
   const categories = useMemo(() => {
     const set = new Set(products.map((p) => p.category));
-    return ['All', ...Array.from(set).sort()];
+    const rest = Array.from(set).filter((c) => c !== 'Pet Care').sort();
+    return set.has('Pet Care') ? ['All', 'Pet Care', ...rest] : ['All', ...rest];
   }, [products]);
 
   const filteredProducts = useMemo(() => {
@@ -217,15 +218,13 @@ export default function PosBillingPage() {
         ? products
         : products.filter((p) => p.category === selectedCategory);
 
-    if (!q) return byCategory.slice(0, 24);
-    return byCategory
-      .filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.barcode.includes(q) ||
-          p.brand.toLowerCase().includes(q),
-      )
-      .slice(0, 24);
+    if (!q) return byCategory;
+    return byCategory.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.barcode.includes(q) ||
+        p.brand.toLowerCase().includes(q),
+    );
   }, [products, searchQuery, selectedCategory]);
 
   const handleSearchEnter = async (e: React.FormEvent) => {
