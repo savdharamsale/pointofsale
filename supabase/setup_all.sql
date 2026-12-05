@@ -280,3 +280,11 @@ DROP POLICY IF EXISTS "app_users_shop_owner" ON app_users;
 CREATE POLICY "app_users_shop_owner" ON app_users FOR ALL TO authenticated
   USING (shop_id IN (SELECT id FROM shops WHERE owner_user_id = auth.uid()))
   WITH CHECK (shop_id IN (SELECT id FROM shops WHERE owner_user_id = auth.uid()));
+
+-- 12. Schema & Table Grants (required for Supabase PostgREST API access)
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT SELECT ON public.master_products TO anon, authenticated;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO authenticated;
